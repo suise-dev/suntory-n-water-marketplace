@@ -404,8 +404,31 @@ body[data-vh-comments="closed"] .vh-panel {
   font-size: 0.875rem;
   color: var(--color-neutral-solid-gray-700);
 }
+.vh-decision__status[data-state="saved"] {
+  color: var(--color-primitive-green-800);
+  font-weight: 700;
+}
+.vh-decision__status[data-state="saved"]::before {
+  content: "✓ " / "";
+}
+.vh-decision__status[data-state="error"] {
+  color: var(--color-primitive-red-900);
+  font-weight: 700;
+}
 .vh-decision__reason {
   margin-top: 12px;
+}
+.vh-decision__reason-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.vh-decision__reason-actions .vh-btn[aria-disabled="true"] {
+  border-color: var(--color-neutral-solid-gray-200);
+  background: var(--color-neutral-solid-gray-200);
+  color: var(--color-neutral-solid-gray-700);
+  cursor: default;
 }
 .vh-decision__reason[hidden] {
   display: none;

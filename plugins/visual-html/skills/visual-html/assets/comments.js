@@ -15,6 +15,7 @@
   const CONTEXT_LENGTH = 32;
   const POLL_INTERVAL_MS = 1500;
   const PANEL_PREF_KEY = 'vh-comments-panel-open';
+  const SAVE_ERROR_TEXT = '保存できませんでした。チャットで回答してください';
   const docPath = decodeURIComponent(location.pathname.replace(/^\//, ''));
   const docQuery = `doc=${encodeURIComponent(docPath)}`;
 
@@ -145,7 +146,7 @@
     if (!popover.hidden || editingId !== null) {
       return true;
     }
-    if (decisions.some((d) => !d.reasonBox.hidden && d.input.value !== '')) {
+    if (decisions.some(isReasonDirty)) {
       return true;
     }
     const el = document.activeElement;
@@ -518,32 +519,83 @@
       decision.ok.setAttribute('aria-pressed', String(value === 'OK'));
       decision.ng.setAttribute('aria-pressed', String(value === 'NG'));
       const wasHidden = decision.reasonBox.hidden;
+      const wasDirty = isReasonDirty(decision);
       decision.reasonBox.hidden = value !== 'NG' || answer.resolved;
-      if (wasHidden && !decision.reasonBox.hidden) {
-        decision.input.value = answer.comment.slice(4);
+      decision.savedReason = value === 'NG' ? answer.comment.slice(4) : '';
+      if (!decision.reasonBox.hidden && (wasHidden || !wasDirty)) {
+        decision.input.value = decision.savedReason;
       }
-      if (!answer) {
-        decision.status.textContent = '';
+      if (decision.failedStatus === decision.status) {
+        showStatus(decision.status, 'error', SAVE_ERROR_TEXT);
+      } else if (!answer) {
+        showStatus(decision.status, '', '');
       } else if (answer.resolved) {
-        decision.status.textContent = 'Claudeが対応済み';
+        showStatus(decision.status, 'saved', 'Claudeが対応済み');
       } else {
-        decision.status.textContent =
-          '保存しました。チャットで何か送ると、Claudeに届きます';
+        showStatus(
+          decision.status,
+          'saved',
+          `${value}を保存しました。チャットで何か送ると、Claudeに届きます`,
+        );
       }
+      renderReason(decision);
     }
   }
 
-  async function saveAnswer(decision, comment) {
+  function showStatus(el, state, text) {
+    el.dataset.state = state;
+    // 同じ文言の再設定でスクリーンリーダーが読み上げ直すのを防ぐ
+    if (el.textContent !== text) {
+      el.textContent = text;
+    }
+  }
+
+  function isReasonDirty(decision) {
+    return (
+      !decision.reasonBox.hidden &&
+      decision.input.value.trim() !== decision.savedReason
+    );
+  }
+
+  // 理由の保存状態を、保存ボタンとその横の文言に表示する
+  function renderReason(decision) {
+    const { saveBtn, reasonStatus } = decision;
+    const saving = decision.busy;
+    const dirty = isReasonDirty(decision);
+    const saved = !dirty && decision.savedReason !== '';
+    saveBtn.setAttribute('aria-disabled', String(saving || !dirty));
+    if (saving) {
+      saveBtn.textContent = '保存中…';
+    } else {
+      saveBtn.textContent = saved ? '保存済み' : '理由を保存';
+    }
+    if (saving) {
+      showStatus(reasonStatus, '', '');
+    } else if (decision.failedStatus === reasonStatus) {
+      showStatus(reasonStatus, 'error', SAVE_ERROR_TEXT);
+    } else if (dirty) {
+      showStatus(reasonStatus, 'dirty', '理由はまだ保存されていません');
+    } else if (saved) {
+      showStatus(reasonStatus, 'saved', '理由を保存しました');
+    } else {
+      showStatus(reasonStatus, '', '');
+    }
+  }
+
+  // statusEl は、保存に失敗したときにエラーを表示する要素
+  async function saveAnswer(decision, comment, statusEl) {
     if (decision.busy) {
       return;
     }
     decision.busy = true;
+    decision.failedStatus = null;
+    renderReason(decision);
+    let ok = false;
     try {
-      // Claude に渡した回答は同じ id では再送されないため、書き換えずに作り直す
-      for (const old of answersFor(decision)) {
-        await deleteComment(old.id);
-      }
-      const saved =
+      // Claude に渡した回答は同じ id では再送されないため、書き換えずに作り直す。
+      // 保存に失敗しても前の回答が残るように、作成してから古い回答を消す
+      const olds = answersFor(decision);
+      ok =
         !comment ||
         (await createComment(
           {
@@ -554,17 +606,18 @@
           },
           comment,
         ));
-      await loadComments();
-      if (!saved) {
-        decision.status.textContent =
-          '保存できませんでした。チャットで回答してください';
+      if (ok) {
+        for (const old of olds) {
+          ok = (await deleteComment(old.id)) && ok;
+        }
       }
     } catch {
-      decision.status.textContent =
-        '保存できませんでした。チャットで回答してください';
-    } finally {
-      decision.busy = false;
+      ok = false;
     }
+    decision.busy = false;
+    decision.failedStatus = ok ? null : statusEl;
+    await loadComments();
+    renderDecisions();
   }
 
   function setupDecisions() {
@@ -583,7 +636,10 @@
         </div>
         <div class="vh-decision__reason" hidden>
           <textarea class="vh-textarea" placeholder="どこがNGか(書かなくてもよい)"></textarea>
-          <button type="button" class="vh-btn vh-btn--primary">保存</button>
+          <div class="vh-decision__reason-actions">
+            <button type="button" class="vh-btn vh-btn--primary">理由を保存</button>
+            <span class="vh-decision__status" role="status"></span>
+          </div>
         </div>
       `;
       const reasonBox = box.querySelector('.vh-decision__reason');
@@ -596,18 +652,33 @@
         status: box.querySelector('.vh-decision__status'),
         reasonBox,
         input: reasonBox.querySelector('textarea'),
+        saveBtn: reasonBox.querySelector('button'),
+        reasonStatus: reasonBox.querySelector('.vh-decision__status'),
+        savedReason: '',
+        failedStatus: null,
         busy: false,
       };
       decision.input.setAttribute('aria-label', `${question} がNGの理由`);
       const toggle = (button, value) => {
         const pressed = button.getAttribute('aria-pressed') === 'true';
-        saveAnswer(decision, pressed ? '' : value);
+        saveAnswer(decision, pressed ? '' : value, decision.status);
       };
       decision.ok.addEventListener('click', () => toggle(decision.ok, 'OK'));
       decision.ng.addEventListener('click', () => toggle(decision.ng, 'NG'));
-      reasonBox.querySelector('button').addEventListener('click', () => {
+      decision.input.addEventListener('input', () => {
+        decision.failedStatus = null;
+        renderReason(decision);
+      });
+      decision.saveBtn.addEventListener('click', () => {
+        if (!isReasonDirty(decision)) {
+          return;
+        }
         const reason = decision.input.value.trim();
-        saveAnswer(decision, reason ? `NG: ${reason}` : 'NG');
+        saveAnswer(
+          decision,
+          reason ? `NG: ${reason}` : 'NG',
+          decision.reasonStatus,
+        );
       });
       el.append(box);
       decisions.push(decision);
@@ -674,7 +745,10 @@
     if (activeId === id) {
       activeId = null;
     }
-    setStatus(res.ok ? '' : '削除に失敗しました');
+    // 404 は別のタブなどで削除済みなので、成功として扱う
+    const ok = res.ok || res.status === 404;
+    setStatus(ok ? '' : '削除に失敗しました');
+    return ok;
   }
 
   function hideSelectionUi() {
