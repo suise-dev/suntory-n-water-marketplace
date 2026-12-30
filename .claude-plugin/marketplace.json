@@ -3,7 +3,7 @@
   "name": "suntory-n-water-marketplace",
   "description": "Personal Claude Code plugin marketplace for custom plugins and tools",
   "owner": {
-    "name": "Suntory-N-Water"
+    "name": "suise-dev"
   },
   "plugins": [
     {
@@ -11,7 +11,7 @@
       "description": "Playwright自動化のベストプラクティス。要素操作、待機戦略、ナビゲーションパターン、ロケータ使用法をカバー",
       "version": "1.0.1",
       "author": {
-        "name": "Suntory-N-Water"
+        "name": "suise-dev"
       },
       "source": "./plugins/playwright-best-practices",
       "category": "development"
@@ -21,7 +21,7 @@
       "description": "開発全般で使える汎用スキル集。Git/GitHub ワークフロー、テスト設計、DDD のレイヤ分割をカバー",
       "version": "1.16.0",
       "author": {
-        "name": "Suntory-N-Water"
+        "name": "suise-dev"
       },
       "source": "./plugins/general-dev-skills",
       "category": "development"
@@ -31,7 +31,7 @@
       "description": "開発全般で使える Claude Mods 集。離席中にプロンプトキャッシュの 1 時間 TTL が失効する前へ conversation を自動で compact する cache-ttl-compact を含む。CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 が必要",
       "version": "0.2.4",
       "author": {
-        "name": "Suntory-N-Water"
+        "name": "suise-dev"
       },
       "source": "./plugins/general-dev-mods",
       "category": "productivity"
@@ -41,7 +41,7 @@
       "description": "会話、Markdown、仕様書、調査メモ、比較表をデジタル庁デザインシステムに沿った図解つきの単一 HTML にして、ブラウザで開く",
       "version": "0.5.1",
       "author": {
-        "name": "Suntory-N-Water"
+        "name": "suise-dev"
       },
       "source": "./plugins/visual-html",
       "category": "productivity"
@@ -51,7 +51,7 @@
       "description": "細谷功『具体と抽象』の考え方で、議論や相談の詰まりを解き、そもそも誰の何をどう変える話かを整理して次の一歩を定める",
       "version": "0.2.0",
       "author": {
-        "name": "Suntory-N-Water"
+        "name": "suise-dev"
       },
       "source": "./plugins/gutai-chusho",
       "category": "productivity"

@@ -19,7 +19,7 @@ gh repo create suntory-n-water-marketplace --public --source=. --push
 Claude Code 内で以下を実行:
 
 ```bash
-/plugin marketplace add Suntory-N-Water/suntory-n-water-marketplace
+/plugin marketplace add suise-dev/suntory-n-water-marketplace
 ```
 
 ### 3. プラグインをインストール

@@ -3,7 +3,7 @@
   "version": "1.16.0",
   "description": "開発全般で使える汎用スキル集。Git/GitHub ワークフロー、テスト設計、DDD のレイヤ分割をカバー",
   "author": {
-    "name": "Suntory-N-Water"
+    "name": "suise-dev"
   },
   "skills": [
     "./skills/ddd-layering",
@@ -14,7 +14,7 @@
     "displayName": "General Dev Skills",
     "shortDescription": "開発全般で使える汎用スキル集",
     "longDescription": "コーディング規約、デバッグ、リファクタリング、コードレビュー、テスト設計を支援します。",
-    "developerName": "Suntory-N-Water",
+    "developerName": "suise-dev",
     "category": "Development",
     "capabilities": ["Read", "Write"],
     "defaultPrompt": ["このコードに適用すべき開発プラクティスを教えて"]
