@@ -46,7 +46,8 @@ def main():
         if spec.name.startswith(".") or spec.name.endswith(".comments.json"):
             continue
         data = json.loads(spec.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or "sections" not in data:
+        if not isinstance(data, dict) or "main_figure" not in data:
+            # main_figure を必須にする前の spec は、エラーになるため比較できない
             continue
         old = build(old_skill, spec, out / f"old-{spec.stem}.html")
         new = build(NEW_SKILL, spec, out / f"new-{spec.stem}.html")

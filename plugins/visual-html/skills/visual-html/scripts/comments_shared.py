@@ -20,6 +20,8 @@ SESSION_DIR = OUTPUT_ROOT / ".sessions"
 HEALTH_SERVICE_NAME = "visual-html-comments-server"
 SESSION_RETENTION_SECONDS = 7 * 24 * 60 * 60
 QUOTE_LIMIT = 80
+# この見出しの下で付いたコメントは、OK / NG ボタンの回答として扱う
+DECISION_SECTION = "決めてほしいこと"
 
 
 def comments_path_for_html(html_path: Path) -> Path:
@@ -265,6 +267,18 @@ def format_unresolved_comments(
                 lines.append(f"原文ファイル: {entry['sourcePath']}")
             for idx, ann in enumerate(entry["annotations"], 1):
                 section = ann.get("section")
+                answer = str(ann.get("comment", ""))
+                if section == DECISION_SECTION and re.match(r"(OK|NG)(:|$)", answer):
+                    meaning = (
+                        "おすすめ案で決定"
+                        if answer.startswith("OK")
+                        else "おすすめ案は採用しない"
+                    )
+                    lines.append(f"{idx}. 質問「{ann.get('exact', '')}」")
+                    lines.append(f"   おすすめ案: {ann.get('suffix', '')}")
+                    lines.append(f"   回答: {answer} ({meaning})")
+                    lines.append(f"   id: {ann.get('id', '')}")
+                    continue
                 sec_part = f"(セクション: {section})" if section else ""
                 lines.append(
                     f"{idx}. 引用「{truncate(str(ann.get('exact', '')))}」{sec_part}"

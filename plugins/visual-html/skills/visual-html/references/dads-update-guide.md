@@ -133,4 +133,4 @@ bun run check
 
 #### 参考
 
-ドキュメント全文のMarkdown版が[リソース](https://design.digital.go.jp/dads/resources/)ページで配布されている(今回は未使用)。
+ドキュメント全文のMarkdownファイルが[リソース](https://design.digital.go.jp/dads/resources/)ページで配布されている(今回は未使用)。

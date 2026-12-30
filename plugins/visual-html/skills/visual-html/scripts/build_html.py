@@ -4,7 +4,7 @@
 使い方: python3 build_html.py SPEC.json OUTPUT.html [--source 原文.md] [--open] [--force-open]
 
 入力の形式が多少ずれていても、補正して HTML を出力する。補正した内容は標準エラー出力に警告として出す。
-エラー終了するのは、JSON として読めない場合と、ファイルを読み書きできない場合だけ。
+エラー終了するのは、JSON として読めない場合、ファイルを読み書きできない場合、main_figure に図がない場合だけ。
 """
 import argparse
 import html
@@ -18,6 +18,7 @@ import urllib.parse
 from pathlib import Path
 
 from comments_shared import (
+    DECISION_SECTION,
     OUTPUT_ROOT,
     api_request,
     comments_path_for_html,
@@ -69,6 +70,23 @@ STEP_STATES = {
 # 「約39,710」「97.3%」「7,010件」のように、「約」や単位が付いた値も数値として扱う
 NUMBER = re.compile(r"(?:約|およそ|[+\-±−~〜<>≤≥])?\s*[¥$]?\d[\d,.]*\s*(?:%|％|[A-Za-z]{1,3}|[^\W\d_a-zA-Z]{1,3})?")
 EMPTY_CELLS = {"", "-", "—", "–", "なし", "N/A"}
+
+# main_figure に置く表と列は、文章を読まずに見比べられるよう、1 マスの文字数を制限する
+SHORT_TEXT_LENGTH = 20
+# 結論がこれより長いと、見出しではなく文章として読むことになる
+CONCLUSION_LENGTH = 60
+# main_figure の文字がこれより多いと、図ではなく文章として読むことになる
+FIGURE_TEXT_LENGTH = 160
+
+NO_FIGURE_MESSAGE = """error: main_figure に図がないため、HTML を出力しませんでした({reason})。
+図として使えるのは、次のどれかです。
+  - diagram: ノードとエッジで、つながりや順番を示す
+  - bars: 数値の大小を示す
+  - columns: 前と後、案と案を左右に並べる(各列に diagram・bars・figure を入れるか、文を 20 字以内にする)
+  - code: 修正前と修正後を items で左右に並べる
+  - table: 2 行 2 列以上で、すべてのマスを 20 字以内にする
+  - figure: 上のどれでも表せないときだけ、SVG を書く
+文章、箇条書き、cards、flow は図として数えません。手順は diagram で書いてください。"""
 
 warnings = []
 
@@ -543,9 +561,90 @@ def render_block(raw, where, base, available=CONTENT_WIDTH):
     return f'<div class="block">{inner}</div>' if inner else ""
 
 
+def plain_length(value):
+    text = re.sub(r"\[\[\w+\|([^\]]+)\]\]", r"\1", str(value))
+    return len(text.replace("`", "").replace("**", "").strip())
+
+
+def visible_length(markup):
+    # スクリーンリーダー用のテキストと SVG の代替テキストは、画面に出ないため数えない
+    markup = re.sub(r'<(ul|span|p) class="dads-u-visually-hidden">.*?</\1>', "", markup, flags=re.S)
+    markup = re.sub(r"<(title|desc)\b.*?</\1>", "", markup, flags=re.S)
+    return len(re.sub(r"\s", "", html.unescape(re.sub(r"<[^>]+>", "", markup))))
+
+
+def long_text(values):
+    """SHORT_TEXT_LENGTH を超える文字列を 1 つ返す。なければ None を返す。"""
+    return next((str(v) for v in values if plain_length(v) > SHORT_TEXT_LENGTH), None)
+
+
+def figure_problem(block):
+    """main_figure が図として使えない理由を返す。使える場合は None を返す。"""
+    if not isinstance(block, dict):
+        return "main_figure がないか、オブジェクトではありません"
+    kind = block.get("type")
+    if kind == "diagram":
+        nodes = as_list(block.get("nodes"))
+        return None if as_list(block.get("edges")) or len(nodes) >= 2 else "diagram のノードが 2 つ未満です"
+    if kind == "bars":
+        return None if as_list(block.get("items")) else "bars に items がありません"
+    if kind == "figure":
+        return None if "<svg" in str(block.get("html", "")) else "figure に SVG がありません"
+    if kind == "code":
+        return None if len(as_list(block.get("items"))) >= 2 else "code は items に 2 つ以上並べたときだけ図になります"
+    if kind == "table":
+        rows = [as_list(r) for r in as_list(block.get("rows"))]
+        if len(rows) < 2 or max(len(r) for r in rows) < 2:
+            return "table が 2 行 2 列より小さいです"
+        found = long_text(cell for row in rows for cell in row)
+        return f"table に {SHORT_TEXT_LENGTH} 字を超えるマスがあります: 「{found}」" if found else None
+    if kind == "columns":
+        columns = [c for c in as_list(block.get("items")) if isinstance(c, dict)]
+        if len(columns) < 2:
+            return "columns の列が 2 つ未満です"
+        for column in columns:
+            blocks = as_list(column.get("blocks")) or as_list(column.get("text"))
+            if any(isinstance(b, dict) and b.get("type") in ("diagram", "bars", "figure") and figure_problem(b) is None for b in blocks):
+                continue
+            texts = [t for t in iter_strings(blocks) if t.strip()]
+            if not texts:
+                return "columns に中身のない列があります"
+            found = long_text(texts)
+            if found:
+                return f"columns に、図がなく {SHORT_TEXT_LENGTH} 字を超える文がある列があります: 「{found}」"
+        return None
+    return f"type が '{kind}' です"
+
+
+def render_decisions(raw_items):
+    # ボタンは保存先のサーバーがあるときだけ動くため、comments.js が追加する
+    items = []
+    for n, raw in enumerate(as_list(raw_items), 1):
+        where = f"decisions[{n}]"
+        it = as_dict(raw, where)
+        question = str(get(it, "question", it.get("text", ""), where)).strip()
+        recommend = str(get(it, "recommend", "", where)).strip()
+        reason = str(get(it, "reason", "", where)).strip()
+        if not question:
+            continue
+        rows = "".join(
+            f"<div><dt>{name}</dt><dd>{inline(value)}</dd></div>" for name, value in (("おすすめ", recommend), ("理由", reason)) if value
+        )
+        items.append(
+            f'<li class="decision" data-recommend="{esc(recommend)}">'
+            f'<h3 class="decision__question">{inline(question)}</h3><dl class="decision__detail">{rows}</dl></li>'
+        )
+    if not items:
+        return ""
+    return (
+        f'<section id="decisions" class="decisions" aria-labelledby="h-decisions"><h2 id="h-decisions">{DECISION_SECTION}</h2>'
+        f'<ol class="decisions__list">{"".join(items)}</ol></section>'
+    )
+
+
 def make_ids(sections):
     # 属性に入れる値なので、英数字、ハイフン、アンダースコア以外は置き換える。重複は連番で避ける
-    used = {"main", "toc-title"}
+    used = {"main", "decisions", "h-decisions", "h-details"}
     ids = []
     for n, s in enumerate(sections, 1):
         base = re.sub(r"[^A-Za-z0-9_-]", "-", str(s.get("id") or f"s{n}")).strip("-") or f"s{n}"
@@ -568,31 +667,40 @@ def build(spec, base):
     ids = make_ids(sections)
 
     parts = ['<a class="skip-link" href="#main">本文へスキップ</a>']
-    if spec.get("organization") or spec.get("meta"):
-        parts.append(
-            f'<header class="site-header"><div class="site-header__inner">'
-            f'<div class="site-header__name">{esc(spec.get("organization", ""))}</div>'
-            f'<div class="site-header__meta">{esc(spec.get("meta", ""))}</div></div></header>'
+
+    # 最初の画面には、結論、図、決めてほしいことだけを出す。ほかの内容は折りたたむ
+    conclusion = str(spec.get("conclusion") or "").strip()
+    if not conclusion:
+        warn("conclusion がありません。title を結論の位置に表示します")
+    elif plain_length(conclusion) > CONCLUSION_LENGTH:
+        warn(f"conclusion が {plain_length(conclusion)} 字あります。{CONCLUSION_LENGTH} 字以内の 1 文にしてください")
+    elif "。" in conclusion.rstrip("。"):
+        warn("conclusion が 2 文以上あります。伝えたいことを 1 つに絞り、1 文にしてください")
+    main_figure = spec.get("main_figure")
+    figure_html_text = render_block(main_figure, "main_figure", base)
+    # 左右に並べた図の文字の大きさが揃うよう、縮尺の計算に使う幅と高さを最大のものに統一する
+    for size in ("--_width", "--_height"):
+        values = [int(v) for v in re.findall(rf"{size}:(\d+)px", figure_html_text)]
+        if values:
+            figure_html_text = re.sub(rf"{size}:\d+px", f"{size}:{max(values)}px", figure_html_text)
+    length = visible_length(figure_html_text)
+    # コードは文章ではないため、文字数を制限しない
+    if length > FIGURE_TEXT_LENGTH and not (isinstance(main_figure, dict) and main_figure.get("type") == "code"):
+        warn(
+            f"main_figure の文字が {length} 字あります。{FIGURE_TEXT_LENGTH} 字以内になるよう、結論に関係しないノードと説明を sections に移してください"
         )
+    name = f'<p class="page-title__name">{esc(title)}</p>' if conclusion else ""
+    # 読点と句点の後だけで折り返す。文字単位で折り返すと、修飾語と名詞が別の行に分かれて読みにくい
+    headline = re.sub(r"([、。])", r"\1<wbr>", inline(conclusion or title))
+    head = f'<div class="page-title">{name}<h1>{headline}</h1></div>'
+    figure = f'<div class="main-figure">{figure_html_text}</div>'
+    decisions = render_decisions(spec.get("decisions"))
 
-    head = ['<div class="page-title">']
-    if spec.get("eyebrow"):
-        head.append(f'<p class="eyebrow">{esc(spec["eyebrow"])}</p>')
-    head.append(f"<h1>{esc(title)}</h1>")
-    if spec.get("lead"):
-        # 要約は大きな文字で 2〜3 行に収まるため、文字単位で折り返すと「観察した／症状」のように修飾語と名詞が別の行に分かれて目立つ。dads.css の .lead で文字間の折り返しを止め、読点と句点の後だけで折り返す
-        lead = re.sub(r"([、。])", r"\1<wbr>", inline(spec["lead"]))
-        head.append(f'<p class="lead">{lead}</p>')
     pairs = [p for p in as_list(spec.get("meta_list")) if isinstance(p, (list, tuple)) and len(p) == 2]
+    meta = ""
     if pairs:
-        dl = "".join(f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>" for k, v in pairs)
-        head.append(f'<dl class="meta-list">{dl}</dl>')
-    head.append("</div>")
-
-    toc = ""
-    if spec.get("toc", len(sections) >= 5):
-        links = "".join(f'<li><a href="#{i}">{esc(s.get("heading", ""))}</a></li>' for i, s in zip(ids, sections))
-        toc = f'<nav class="toc" aria-labelledby="toc-title"><h2 id="toc-title">このページの目次</h2><ol>{links}</ol></nav>'
+        dl = "".join(f"<div><dt>{esc(k)}</dt><dd>{inline(v)}</dd></div>" for k, v in pairs)
+        meta = f'<dl class="meta-list">{dl}</dl>'
 
     secs = []
     for n, (sid, s) in enumerate(zip(ids, sections), 1):
@@ -601,9 +709,13 @@ def build(spec, base):
         if not s.get("heading"):
             warn(f"{where}: heading がありません。「{heading}」にします")
         blocks = "".join(render_block(b, f"{where} blocks[{m}]", base) for m, b in enumerate(as_list(s.get("blocks")), 1))
-        secs.append(f'<section id="{sid}" aria-labelledby="h-{sid}"><h2 id="h-{sid}">{esc(heading)}</h2>{blocks}</section>')
+        secs.append(
+            f'<details class="detail" id="{sid}"><summary><h3 id="h-{sid}">{esc(heading)}</h3></summary>'
+            f'<div class="detail__body">{blocks}</div></details>'
+        )
+    details = f'<section class="details" aria-labelledby="h-details"><h2 id="h-details">詳しい説明</h2>{"".join(secs)}{meta}</section>' if secs or meta else ""
 
-    parts.append(f'<main id="main" class="container">{"".join(head)}{toc}{"".join(secs)}</main>')
+    parts.append(f'<main id="main" class="container">{head}{figure}{decisions}{details}</main>')
     # フッターは出典 URL があるときだけ出す(SKILL.md の方針)
     if spec.get("source_url"):
         url = esc(spec["source_url"])
@@ -763,6 +875,10 @@ def main(argv):
             return 1
         spec = apply_source(spec, source_text)
         check_against_source(spec, source_text)
+    problem = figure_problem(spec.get("main_figure") if isinstance(spec, dict) else None)
+    if problem:
+        print(NO_FIGURE_MESSAGE.format(reason=problem), file=sys.stderr)
+        return 1
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(build(spec, spec_path.parent), encoding="utf-8")

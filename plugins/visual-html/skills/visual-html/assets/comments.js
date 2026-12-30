@@ -28,8 +28,9 @@
   let reloadPending = false;
   let panelOpen = false;
   let userToggledPanel = false;
+  const decisions = [];
 
-  // トグルボタンをヘッダー右側（無ければ本文上部ツールバー）に配置する
+  // トグルボタンを本文の上のツールバーに配置する
   const toggleBtn = document.createElement('button');
   toggleBtn.type = 'button';
   toggleBtn.className = 'vh-toggle-btn';
@@ -39,22 +40,10 @@
     'コメント <span class="vh-toggle-badge" data-count="0">0</span>';
   const badge = toggleBtn.querySelector('.vh-toggle-badge');
 
-  const headerInner = document.querySelector('.site-header__inner');
-  if (headerInner) {
-    const rightGroup = document.createElement('div');
-    rightGroup.className = 'vh-header-right';
-    const metaEl = headerInner.querySelector('.site-header__meta');
-    if (metaEl) {
-      rightGroup.append(metaEl);
-    }
-    rightGroup.append(toggleBtn);
-    headerInner.append(rightGroup);
-  } else {
-    const toolbar = document.createElement('div');
-    toolbar.className = 'vh-toolbar';
-    toolbar.append(toggleBtn);
-    main.parentNode?.insertBefore(toolbar, main);
-  }
+  const toolbar = document.createElement('div');
+  toolbar.className = 'vh-toolbar';
+  toolbar.append(toggleBtn);
+  main.parentNode?.insertBefore(toolbar, main);
 
   // 本文とコメントパネルを横並びにするラッパーを構築する
   const layout = document.createElement('div');
@@ -135,7 +124,7 @@
     }
   }
 
-  // 保存済みの開閉状態があれば復元する（初回は閉じた状態）
+  // 保存済みの開閉状態があれば復元する(初回は閉じた状態)
   try {
     const saved = localStorage.getItem(PANEL_PREF_KEY);
     if (saved === '1' || saved === '0') {
@@ -154,6 +143,9 @@
 
   function isUserTyping() {
     if (!popover.hidden || editingId !== null) {
+      return true;
+    }
+    if (decisions.some((d) => !d.reasonBox.hidden && d.input.value !== '')) {
       return true;
     }
     const el = document.activeElement;
@@ -181,6 +173,10 @@
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     if (!el) {
       return '';
+    }
+    const detail = el.closest('details.detail');
+    if (detail) {
+      return (detail.querySelector('h3')?.textContent || '').trim();
     }
     const sec = el.closest('section');
     if (!sec) {
@@ -292,7 +288,7 @@
 
   function applyHighlights() {
     clearHighlights();
-    const visible = annotations.filter((a) => showResolved || !a.resolved);
+    const visible = comments().filter((a) => showResolved || !a.resolved);
     if (visible.length === 0) {
       return;
     }
@@ -378,12 +374,16 @@
       `mark.vh-highlight[data-comment-id="${CSS.escape(id)}"]`,
     );
     if (mark) {
+      const detail = mark.closest('details');
+      if (detail) {
+        detail.open = true;
+      }
       mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }
 
   function renderPanel() {
-    const unresolvedCount = annotations.filter((a) => !a.resolved).length;
+    const unresolvedCount = comments().filter((a) => !a.resolved).length;
     badge.textContent = String(unresolvedCount);
     badge.dataset.count = String(unresolvedCount);
 
@@ -392,7 +392,7 @@
       setPanelOpen(true, false);
     }
 
-    const list = annotations.filter((a) => showResolved || !a.resolved);
+    const list = comments().filter((a) => showResolved || !a.resolved);
     panelBody.innerHTML = '';
     if (list.length === 0) {
       const p = document.createElement('p');
@@ -492,6 +492,126 @@
   function render() {
     applyHighlights();
     renderPanel();
+    renderDecisions();
+  }
+
+  // OK / NG ボタン。回答はコメントとして保存し、次のプロンプトで Claude に渡す
+  function answersFor(decision) {
+    return annotations.filter(
+      (a) =>
+        a.section === decision.section &&
+        a.exact === decision.question &&
+        /^(OK|NG)(:|$)/.test(a.comment),
+    );
+  }
+
+  // 回答はボタンに表示するため、コメント一覧には出さない
+  function comments() {
+    const answers = new Set(decisions.flatMap(answersFor));
+    return annotations.filter((a) => !answers.has(a));
+  }
+
+  function renderDecisions() {
+    for (const decision of decisions) {
+      const answer = answersFor(decision).at(-1);
+      const value = answer ? answer.comment.slice(0, 2) : '';
+      decision.ok.setAttribute('aria-pressed', String(value === 'OK'));
+      decision.ng.setAttribute('aria-pressed', String(value === 'NG'));
+      const wasHidden = decision.reasonBox.hidden;
+      decision.reasonBox.hidden = value !== 'NG' || answer.resolved;
+      if (wasHidden && !decision.reasonBox.hidden) {
+        decision.input.value = answer.comment.slice(4);
+      }
+      if (!answer) {
+        decision.status.textContent = '';
+      } else if (answer.resolved) {
+        decision.status.textContent = 'Claudeが対応済み';
+      } else {
+        decision.status.textContent =
+          '保存しました。チャットで何か送ると、Claudeに届きます';
+      }
+    }
+  }
+
+  async function saveAnswer(decision, comment) {
+    if (decision.busy) {
+      return;
+    }
+    decision.busy = true;
+    try {
+      // Claude に渡した回答は同じ id では再送されないため、書き換えずに作り直す
+      for (const old of answersFor(decision)) {
+        await deleteComment(old.id);
+      }
+      const saved =
+        !comment ||
+        (await createComment(
+          {
+            exact: decision.question,
+            prefix: '',
+            suffix: decision.recommend.slice(0, 200),
+            section: decision.section,
+          },
+          comment,
+        ));
+      await loadComments();
+      if (!saved) {
+        decision.status.textContent =
+          '保存できませんでした。チャットで回答してください';
+      }
+    } catch {
+      decision.status.textContent =
+        '保存できませんでした。チャットで回答してください';
+    } finally {
+      decision.busy = false;
+    }
+  }
+
+  function setupDecisions() {
+    const section = document.querySelector('#h-decisions')?.textContent?.trim();
+    for (const el of main.querySelectorAll('.decision')) {
+      const question = el
+        .querySelector('.decision__question')
+        .textContent.trim();
+      const box = document.createElement('div');
+      box.className = 'vh-decision';
+      box.innerHTML = `
+        <div class="vh-decision__buttons">
+          <button type="button" class="vh-decision__btn vh-decision__btn--ok" aria-pressed="false">OK</button>
+          <button type="button" class="vh-decision__btn vh-decision__btn--ng" aria-pressed="false">NG</button>
+          <span class="vh-decision__status" role="status"></span>
+        </div>
+        <div class="vh-decision__reason" hidden>
+          <textarea class="vh-textarea" placeholder="どこがNGか(書かなくてもよい)"></textarea>
+          <button type="button" class="vh-btn vh-btn--primary">保存</button>
+        </div>
+      `;
+      const reasonBox = box.querySelector('.vh-decision__reason');
+      const decision = {
+        section,
+        question,
+        recommend: el.dataset.recommend || '',
+        ok: box.querySelector('.vh-decision__btn--ok'),
+        ng: box.querySelector('.vh-decision__btn--ng'),
+        status: box.querySelector('.vh-decision__status'),
+        reasonBox,
+        input: reasonBox.querySelector('textarea'),
+        busy: false,
+      };
+      decision.input.setAttribute('aria-label', `${question} がNGの理由`);
+      const toggle = (button, value) => {
+        const pressed = button.getAttribute('aria-pressed') === 'true';
+        saveAnswer(decision, pressed ? '' : value);
+      };
+      decision.ok.addEventListener('click', () => toggle(decision.ok, 'OK'));
+      decision.ng.addEventListener('click', () => toggle(decision.ng, 'NG'));
+      reasonBox.querySelector('button').addEventListener('click', () => {
+        const reason = decision.input.value.trim();
+        saveAnswer(decision, reason ? `NG: ${reason}` : 'NG');
+      });
+      el.append(box);
+      decisions.push(decision);
+    }
   }
 
   async function loadComments() {
@@ -529,6 +649,7 @@
     } else {
       setStatus('保存に失敗しました');
     }
+    return res.ok;
   }
 
   async function updateComment(id, commentText) {
@@ -709,6 +830,7 @@
     }
   });
 
+  setupDecisions();
   loadComments();
   checkVersion();
   setInterval(checkVersion, POLL_INTERVAL_MS);

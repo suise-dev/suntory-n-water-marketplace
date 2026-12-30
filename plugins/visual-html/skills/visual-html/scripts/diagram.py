@@ -924,4 +924,4 @@ def render_diagram(block, where, inline, warn, available):
         if relations
         else ""
     )
-    return f'<div class="diagram-wrap"><div class="diagram" style="--_width:{width:.0f}px;width:{width:.0f}px;height:{height:.0f}px">{"".join(parts)}</div></div>{alt}'
+    return f'<div class="diagram-wrap"><div class="diagram" style="--_width:{width:.0f}px;--_height:{height:.0f}px;width:{width:.0f}px;height:{height:.0f}px">{"".join(parts)}</div></div>{alt}'

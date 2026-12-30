@@ -1,26 +1,65 @@
 {
   "title": "A案とB案の比較",
-  "eyebrow": "比較メモ",
-  "organization": "設計メモ",
-  "meta": "2026年11月",
-  "lead": "初期の速さを取るか、長期の運用の軽さを取るかを比べ、B案を推奨します。",
-  "meta_list": [["対象", "運用基盤の選定"], ["読者", "開発チーム"]],
+  "conclusion": "B案なら、毎月の手作業が32時間から8時間に減る",
+  "main_figure": {
+    "type": "columns",
+    "items": [
+      {
+        "title": "A案",
+        "blocks": [
+          {
+            "type": "diagram",
+            "direction": "down",
+            "nodes": [
+              {
+                "title": "担当者",
+                "text": "毎日手で実行する",
+                "kind": "error"
+              }
+            ],
+            "edges": [["担当者", "サーバー", "ssh"], ["サーバー", "DB"]]
+          }
+        ]
+      },
+      {
+        "title": "B案",
+        "tag": { "text": "おすすめ", "kind": "success" },
+        "blocks": [
+          {
+            "type": "diagram",
+            "direction": "down",
+            "nodes": [
+              {
+                "title": "スケジューラー",
+                "text": "自動で実行する",
+                "kind": "success"
+              }
+            ],
+            "edges": [["スケジューラー", "API", "HTTPS"], ["API", "DB"]]
+          }
+        ]
+      }
+    ]
+  },
+  "decisions": [
+    {
+      "question": "B案で作りますか？",
+      "recommend": "B案で作る",
+      "reason": "初期構築に3週間かかるが、毎月24時間の手作業がなくなる"
+    }
+  ],
+  "meta_list": [["対象", "運用基盤の選定"], ["日付", "2026年11月"]],
   "sections": [
     {
-      "heading": "結論",
+      "heading": "比較の詳細",
       "blocks": [
         {
           "type": "summary",
           "items": [
-            "**B案を推奨する。** 初期構築は重いが、長期の運用負荷が低い。",
-            "A案は立ち上げが早いが、運用の手作業が残る。"
+            "A案は立ち上げが早いが、運用の手作業が残る。",
+            "B案は初期構築に時間がかかるが、運用は自動になる。"
           ]
-        }
-      ]
-    },
-    {
-      "heading": "比較",
-      "blocks": [
+        },
         {
           "type": "cards",
           "items": [

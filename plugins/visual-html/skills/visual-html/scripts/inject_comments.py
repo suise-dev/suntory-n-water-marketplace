@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit フック: visual-html 上の未対応コメントを additionalContext に注入する。"""
+"""UserPromptSubmit フック: 次の 2 つを additionalContext に注入する。
+
+- visual-html 上の未対応コメントと、OK / NG ボタンの回答
+- 短い発言のとき、説明が伝わっていない様子なら図解するという案内
+"""
 
 import json
 import os
@@ -17,6 +21,27 @@ from comments_shared import (
     record_injected_ids,
     unresolved_annotations,
 )
+
+
+# 「は？」「わからない」のような返事は短い。長い依頼にまで案内を付けないための上限
+SHORT_PROMPT_LENGTH = 100
+
+# スキルの description だけでは「は？」のような返事で起動しないことがあるため、発言のたびに案内する。
+# 単語では判定できない(「違いがわからないから教えて」は普通の質問)ので、判断は Claude に任せる
+CONFUSION_GUIDE = (
+    "この発言が、直前のあなたの説明が伝わらなかったことを示す返事(「は？」「どゆこと」「わからない」など)なら、"
+    "文章で言い直さず、返答を書く前に visual-html スキルを使って図解してください。"
+    "内容についての普通の質問や、別の依頼なら、この案内は無視してください。"
+)
+
+
+def confusion_guide(prompt: Any) -> str:
+    if not isinstance(prompt, str):
+        return ""
+    text = prompt.strip()
+    if not text or text.startswith(("/", "<")) or len(text) > SHORT_PROMPT_LENGTH:
+        return ""
+    return CONFUSION_GUIDE
 
 
 def is_same_or_nested(a: Path, b: Path) -> bool:
@@ -104,25 +129,29 @@ def main() -> int:
             cwd, injected, root
         )
 
-        if not entries and not unreadable_paths:
+        contexts = [confusion_guide(payload.get("prompt"))]
+        if entries or unreadable_paths:
+            new_ids = [
+                str(a["id"])
+                for entry in entries
+                for a in entry["annotations"]
+                if a.get("id")
+            ]
+            record_injected_ids(session_id, new_ids, session_dir)
+            prune_old_sessions(session_dir)
+
+            resolve_script = Path(__file__).resolve().parent / "resolve_comment.py"
+            contexts.append(
+                format_unresolved_comments(
+                    entries,
+                    out_of_scope_count,
+                    unreadable_paths,
+                    resolve_script,
+                )
+            )
+        context_text = "\n\n".join(c for c in contexts if c)
+        if not context_text:
             return 0
-
-        new_ids = [
-            str(a["id"])
-            for entry in entries
-            for a in entry["annotations"]
-            if a.get("id")
-        ]
-        record_injected_ids(session_id, new_ids, session_dir)
-        prune_old_sessions(session_dir)
-
-        resolve_script = Path(__file__).resolve().parent / "resolve_comment.py"
-        context_text = format_unresolved_comments(
-            entries,
-            out_of_scope_count,
-            unreadable_paths,
-            resolve_script,
-        )
         output = {
             "hookSpecificOutput": {
                 "hookEventName": "UserPromptSubmit",

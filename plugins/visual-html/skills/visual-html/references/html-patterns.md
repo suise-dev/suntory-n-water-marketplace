@@ -1,25 +1,22 @@
 # 用途別の構成例
 
-資料の用途ごとに、ブロックの組み合わせとspecの例を示す。
+資料の用途ごとに、`main_figure` に使う図と、折りたたみに入れる内容の例を示す。
 
 ## 構成の一覧
 
-| 入力 | 冒頭 | 中盤 | 末尾 |
+| 用途 | `main_figure` | `decisions` | `sections`(折りたたみ) |
 | --- | --- | --- | --- |
-| 仕様書 | `summary` | `diagram`(構成)、`table`(要件、API)、`code`(リクエストとレスポンス) | `banner`(リスク、未決事項)、`raw_markdown` |
-| 選択肢の比較 | `summary` | `cards`(各案の要点、推奨だけ `emphasis`)、`table`(判断軸ごと) | `banner`(注意点) |
-| アーキテクチャの比較 | `summary` | `columns`(案ごとに `diagram` と `list`) | `table`(判断軸ごと) |
-| 調査メモ、記事 | `summary`、`cards`(主要な数値) | `bars`、`table`、`diagram` | `flow`(次のアクション)、`resources` |
-| 障害報告 | `summary`、`cards`(影響範囲) | `flow`(時系列)、`diagram`(原因の箇所を `error` にする) | `table`(再発防止策、担当、期限) |
-| 業務フロー | `summary` | `diagram`(`lane` で担当者を分ける) | `table`(手順ごとの入力と出力) |
-| テーブル設計 | `summary` | `diagram`(`fields` で列を書く) | `table`(変更点)、`code`(SQLの修正前と修正後) |
+| 説明が伝わらなかった | つまずいた箇所だけの `diagram`、または実際の画面を描いた `figure` | なし | なし |
+| 方針の承認 | 前と後を並べた `columns` | 採用する案 | `table`(変更するファイル、テスト) |
+| 選択肢の比較 | 案を並べた `columns`、または短い `table` | どの案にするか | `table`(判断軸ごとの詳細) |
+| 仕組みの説明 | `diagram` | なし | `table`(用語)、`code` |
+| 調査メモ、記事 | 結論を示す `bars` か `diagram` | なし | `table`、`resources`、`raw_markdown` |
+| 障害報告 | 原因の箇所を `error` にした `diagram` | 再発防止策 | `flow`(時系列)、`table`(担当、期限) |
+| 仕様書 | `diagram`(構成) | 未決事項 | `table`(要件、API)、`code`、`raw_markdown` |
+| 業務フロー | `lane` で担当者を分けた `diagram` | なし | `table`(手順ごとの入力と出力) |
+| テーブル設計 | `fields` で列を書いた `diagram` | 主キーなど、後から変えにくい点 | `table`(変更点)、`code`(SQL) |
 
-## `flow` と `diagram` の使い分け
-
-- `flow`: 分岐のない手順。番号と進捗を表示できる。
-- `diagram`: 分岐、合流、並列処理、双方向の通信があるフローや、要素間の関係。
-
-## `columns` で2案を比較する
+## `columns` で前と後を並べる
 
 比較しやすいよう、各列のブロックの種類と順番を揃える。`diagram` を並べるときは、図の向きも `direction` で揃える。
 
@@ -30,18 +27,33 @@
     {
       "title": "WebSocket",
       "blocks": [
-        { "type": "diagram", "direction": "down", "edges": [["ブラウザA", "サーバー"], ["サーバー", "ブラウザB"]] },
-        { "type": "list", "items": ["すべてのデータがサーバーを通る"] }
+        { "type": "diagram", "direction": "down", "edges": [["ブラウザA", "サーバー"], ["サーバー", "ブラウザB"]] }
       ]
     },
     {
       "title": "WebRTC",
-      "tag": { "text": "採用", "kind": "success" },
+      "tag": { "text": "おすすめ", "kind": "success" },
       "blocks": [
-        { "type": "diagram", "direction": "down", "edges": [{ "from": "ブラウザA", "to": "ブラウザB", "label": "直接", "both": true }] },
-        { "type": "list", "items": ["接続後はサーバーを通らない"] }
+        { "type": "diagram", "direction": "down", "edges": [{ "from": "ブラウザA", "to": "ブラウザB", "label": "直接", "both": true }] }
       ]
     }
+  ]
+}
+```
+
+## 短い `table` で案を比べる
+
+`main_figure` に置く表は、1マスを20字以内にする。文章を入れると、読まないと比べられなくなる。
+
+```json
+{
+  "type": "table",
+  "headers": ["", "A: 自作する", "B: 既製品を使う"],
+  "row_headers": true,
+  "rows": [
+    ["使い始める日", "3週間後", "[[success|今日]]"],
+    ["毎月の費用", "[[success|0円]]", "3,000円"],
+    ["項目の追加", "[[success|自由]]", "できない"]
   ]
 }
 ```
@@ -63,7 +75,7 @@
 ```json
 {
   "type": "bars",
-  "title": "応答時間の内訳",
+  "title": "DBの時間が340ms減った",
   "series": ["DB", "外部API", "描画"],
   "unit": "ms",
   "items": [

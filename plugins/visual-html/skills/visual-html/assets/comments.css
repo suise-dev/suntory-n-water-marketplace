@@ -1,20 +1,19 @@
 /* visual-html コメント UI・自動リロード通知 (DADS トークン・アクセシビリティ準拠) */
 
-/* ヘッダー右側のメタ情報＋コメントトグルの並び */
-.vh-header-right {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-/* ヘッダーがない資料向けの上部ツールバー */
+/* 題名と同じ高さに重ねて置くツールバー。行を分けると、最初の画面に出る内容がその分だけ減る */
 .vh-toolbar {
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 auto;
   width: min(1080px, 100%);
   margin: 0 auto;
-  padding: 16px 24px 0;
+  padding: 4px 24px 0;
   display: flex;
   justify-content: flex-end;
+  pointer-events: none;
+}
+.vh-toolbar > * {
+  pointer-events: auto;
 }
 
 .vh-toggle-btn {
@@ -72,7 +71,6 @@
 body[data-vh-comments="open"] .vh-layout {
   width: min(1440px, 100%);
 }
-body[data-vh-comments="open"] .site-header__inner,
 body[data-vh-comments="open"] .vh-toolbar {
   width: min(1440px, 100%);
 }
@@ -277,7 +275,7 @@ body[data-vh-comments="closed"] .vh-panel {
   border-color: var(--color-primitive-red-900);
 }
 
-/* テキスト選択時のコメントボタン（選択範囲の下に出して見出しと重ならないようにする） */
+/* テキスト選択時のコメントボタン(選択範囲の下に出して見出しと重ならないようにする) */
 .vh-sel-btn {
   position: absolute;
   z-index: 920;
@@ -363,6 +361,56 @@ body[data-vh-comments="closed"] .vh-panel {
   font-size: 0.9375rem;
 }
 
+/* 決めてほしいことの OK / NG ボタン */
+.vh-decision {
+  margin-top: 16px;
+}
+.vh-decision__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.vh-decision__btn {
+  min-width: 96px;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 2px solid var(--_answer);
+  border-radius: var(--border-radius-8);
+  background: var(--color-neutral-white);
+  color: var(--_answer);
+  font-family: var(--font-family-sans);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.vh-decision__btn--ok {
+  --_answer: var(--color-primitive-green-800);
+}
+.vh-decision__btn--ng {
+  --_answer: var(--color-primitive-red-900);
+}
+.vh-decision__btn--ok:hover {
+  background: var(--color-primitive-green-50);
+}
+.vh-decision__btn--ng:hover {
+  background: var(--color-primitive-red-50);
+}
+.vh-decision__btn[aria-pressed="true"] {
+  background: var(--_answer);
+  color: var(--color-neutral-white);
+}
+.vh-decision__status {
+  font-size: 0.875rem;
+  color: var(--color-neutral-solid-gray-700);
+}
+.vh-decision__reason {
+  margin-top: 12px;
+}
+.vh-decision__reason[hidden] {
+  display: none;
+}
+
 /* 本文ハイライト */
 mark.vh-highlight {
   background: rgba(255, 212, 61, 0.45);
@@ -408,6 +456,7 @@ mark.vh-highlight--active {
   .vh-panel,
   .vh-sel-btn,
   .vh-popover,
+  .vh-decision,
   .vh-reload-banner {
     display: none;
   }
